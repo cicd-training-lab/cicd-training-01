@@ -1,0 +1,26 @@
+name: probe non-admin merge
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          N: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for i in $(seq 1 40); do
+            c=$(gh api "repos/$R/commits/$SHA/check-runs?check_name=Java%20test" --jq '.check_runs[0].conclusion // "none"'); echo "Java test: $c"
+            [ "$c" = failure ] && break; sleep 4
+          done
+          [ "$c" = failure ] || exit 1
+          gh api "repos/$R/pulls/$N" --jq '"mergeable_state: "+.mergeable_state'
+          if gh api -X PUT "repos/$R/pulls/$N/merge" -f merge_method=merge; then echo "RESULT: merged"; else echo "RESULT: refused"; fi
